@@ -1,101 +1,195 @@
-# LPRNet_Pytorch
+# LPRNet for Brazilian License Plates
 
-[![tests](https://github.com/ithmz/LPRNet_Pytorch/actions/workflows/tests.yml/badge.svg)](https://github.com/ithmz/LPRNet_Pytorch/actions/workflows/tests.yml)
+This version adapts LPRNet to recognize Brazilian legacy and Mercosur plates
+using the RodoSol ALPR dataset.
 
-> **Actively maintained fork** of [sirius-ai/LPRNet_Pytorch](https://github.com/sirius-ai/LPRNet_Pytorch),
-> which has been unmaintained since 2023. This fork modernizes the code for
-> current NumPy/PyTorch and fixes several long-standing crashes. See the
-> [CHANGELOG](CHANGELOG.md) for details.
+## Dataset
 
-Pytorch Implementation For LPRNet, A High Performance And Lightweight License Plate Recognition Framework.  
-完全适用于中国车牌识别（Chinese License Plate Recognition）及国外车牌识别！  
-目前仅支持同时识别蓝牌和绿牌即新能源车牌等中国车牌，但可通过扩展训练数据或微调支持其他类型车牌及提高识别准确率！
+Training uses the RodoSol `cars-br` and `cars-me` categories. The images are
+full highway frames; the data loader reads each plate label and its four corner
+coordinates from the `.txt` annotations, then rectifies the plate to `94 x 24`
+pixels. Motorcycle categories are excluded.
 
-# dependencies
+By default, the project looks for the dataset at `datasets/RodoSol-ALPR`,
+relative to the repository. That directory must contain `split.txt` and
+`images/`. To use another location, set `RODOSOL_DATASET_ROOT` or pass
+`--dataset_root` to the scripts. The official split contains 4,000 car images
+for training, 2,000 for validation, and 4,000 for testing.
 
-- pytorch >= 1.0.0
-- opencv-python 3.x
-- python 3.x
-- imutils
-- Pillow
-- numpy
+Labels come from the annotations' `plate:` field. The model alphabet contains
+digits `0–9`, letters `A–Z`, and an extra CTC blank class. Both Brazilian plate
+formats have seven characters. The previous Chinese checkpoints are
+incompatible with this alphabet, so training starts from scratch and saves the
+new model under `weights/brazil/`.
 
-# pretrained model
+## Installation
 
-* [pretrained_model](https://github.com/sirius-ai/LPRNet_Pytorch/tree/master/weights/)
+Use Python 3.12.
 
-# training and testing
+PowerShell:
 
-1. prepare your datasets, image size must be 94x24.
-2. base on your datsets path modify the scripts its hyperparameters --train_img_dirs or --test_img_dirs.
-3. adjust other hyperparameters if need.
-4. run 'python train_LPRNet.py' or 'python test_LPRNet.py'.
-5. if want to show testing result, add '--show true' or '--show 1' to run command.
-
-# dataset format
-
-The label of each image is read from its filename: everything before the
-first `-` or `_`. For example `皖A4P668.jpg`, `皖A4P668-0.jpg` and
-`皖A4P668_anything.jpg` all carry the label `皖A4P668`. Every character in
-that label must exist in `CHARS` (defined in `data/load_data.py`).
-
-# troubleshooting
-
-- **`Test Accuracy: 0.0`** usually means one of:
-  - your test set is smaller than `--test_batch_size` (it is now evaluated,
-    but make sure the batch size is sensible for small sets);
-  - the filename label contains characters that are not in `CHARS`;
-  - you are running the pretrained Chinese-plate model on a different plate
-    format — fine-tune or retrain on your own data.
-- **`Character '?' ... is not in CHARS`** means a filename uses a character
-  the model does not know. Either fix the filename or extend `CHARS`.
-- **Extending `CHARS`** changes `class_num`, so the bundled pretrained model
-  will no longer load (size mismatch). Train from scratch or adapt the final
-  layer when you change the character set.
-- **CPU only**: pass `--cuda false`. A GPU-trained checkpoint loads on CPU
-  automatically.
-
-# performance
-
-- personal test datasets.
-- include blue/green license plate.
-- images are very widely.
-- total test images number is 27320.
-
-|  size  | personal test imgs(%) | inference@gtx 1060(ms) |
-| ------ | --------------------- | ---------------------- |
-|  1.7M  |         96.0+         |          0.5-          |
-
-# exporting to ONNX
-
-The model exports cleanly to ONNX (and on to TensorRT) and matches the
-PyTorch outputs under onnxruntime:
-
-```
-pip install onnx onnxruntime
-python export_onnx.py --pretrained_model ./weights/Final_LPRNet_model.pth --output ./weights/lprnet.onnx
+```powershell
+python -m pip install -r requirements.txt
 ```
 
-The exported graph has a dynamic batch dimension (`input` / `logits`).
+Linux:
 
-# running the tests
-
-```
-pip install pytest numpy opencv-python-headless
-pytest
+```bash
+python3.12 -m pip install -r requirements.txt
 ```
 
-# References
+## Training
 
-1. [LPRNet: License Plate Recognition via Deep Neural Networks](https://arxiv.org/abs/1806.10447v1)
-2. [PyTorch中文文档](https://pytorch-cn.readthedocs.io/zh/latest/)
+With the dataset at `datasets/RodoSol-ALPR`, train using CUDA when available.
 
-# acknowledgements
+PowerShell:
 
-This is a maintained fork of [sirius-ai/LPRNet_Pytorch](https://github.com/sirius-ai/LPRNet_Pytorch).
-All credit for the original implementation goes to the upstream authors; this
-fork only adds bug fixes, tests and packaging. Licensed under Apache-2.0.
+```powershell
+python train_LPRNet.py
+```
 
-# postscript
+Linux:
 
-If you found this useful, please give me a star, thanks!
+```bash
+python3.12 train_LPRNet.py
+```
+
+If the dataset is stored elsewhere, set the environment variable to its local
+path (replace the example path).
+
+PowerShell:
+
+```powershell
+$env:RODOSOL_DATASET_ROOT = "C:\your\path\RodoSol-ALPR"
+python train_LPRNet.py
+```
+
+Linux:
+
+```bash
+export RODOSOL_DATASET_ROOT="/your/path/RodoSol-ALPR"
+python3.12 train_LPRNet.py
+```
+
+### Train on CPU only
+
+Use `--cuda false` to disable CUDA. `--num_workers 0` avoids additional data
+loader processes and is a simple setting for local runs.
+
+PowerShell:
+
+```powershell
+python train_LPRNet.py --cuda false --num_workers 0
+```
+
+Linux:
+
+```bash
+python3.12 train_LPRNet.py --cuda false --num_workers 0
+```
+
+Training uses the `training` split and reports accuracy on `validation`. The
+final checkpoint is saved to `weights/brazil/Final_LPRNet_model.pth`. Adjust
+epochs, batch size, and learning rate through the command line; run
+`python train_LPRNet.py --help` (PowerShell) or
+`python3.12 train_LPRNet.py --help` (Linux) to see all options.
+
+## Evaluation
+
+After training, evaluate on the official `testing` split.
+
+PowerShell:
+
+```powershell
+python test_LPRNet.py
+```
+
+Linux:
+
+```bash
+python3.12 test_LPRNet.py
+```
+
+The script loads `weights/brazil/Final_LPRNet_model.pth` by default and uses
+the same `RODOSOL_DATASET_ROOT`. Pass `--dataset_root` to specify another
+location. To evaluate directories of already-cropped plates, pass them through
+`--test_img_dirs`; in that mode, labels are read from each filename, before the
+first `-` or `_`.
+
+### Evaluate the ONNX model
+
+`test_onnx.py` runs the exported model with ONNX Runtime and reports exact plate
+accuracy on the `testing` split. It uses CUDA automatically when the installed
+ONNX Runtime provides that execution provider; otherwise, it uses the CPU.
+Install ONNX Runtime with pip before evaluating the model.
+
+PowerShell:
+
+```powershell
+python -m pip install onnxruntime
+python test_onnx.py --onnx_model ".\weights\brazil\lprnet.onnx" --dataset_root "C:\your\path\RodoSol-ALPR"
+```
+
+Linux:
+
+```bash
+python3.12 -m pip install onnxruntime
+python3.12 test_onnx.py --onnx_model ./weights/brazil/lprnet.onnx --dataset_root /your/path/RodoSol-ALPR
+```
+
+Add `--provider cpu` to force CPU execution or `--provider cuda` to require
+CUDA. Without `--dataset_root`, the script uses the default path or the
+`RODOSOL_DATASET_ROOT` environment variable.
+
+## Performance
+
+Results on the RodoSol ALPR `testing` split (4,000 car images, legacy and
+Mercosur plates), using the trained Brazilian checkpoint and CPU execution:
+
+| Backend | Exact plate accuracy | Correct plates | Average evaluation time |
+| --- | ---: | ---: | ---: |
+| PyTorch (`--cuda false`) | 95.275% | 3,811 / 4,000 | 17.52 ms/image |
+| ONNX Runtime (`CPUExecutionProvider`) | 95.25% | 3,810 / 4,000 | Not measured |
+
+The PyTorch time is the evaluation script's elapsed time divided by the number
+of images; it includes data loading and preprocessing, so it is not an isolated
+model inference benchmark. The ONNX run reported accuracy but no timing. The
+one-image accuracy difference between the two runs may depend on numerical or
+runtime differences. Hardware details were not recorded, so these results
+should be treated as a reference for this run rather than a hardware-independent
+benchmark.
+
+## Export to ONNX
+
+PowerShell:
+
+```powershell
+python -m pip install onnx onnxscript onnxruntime
+python export_onnx.py --pretrained_model ./weights/brazil/Final_LPRNet_model.pth --output ./weights/brazil/lprnet.onnx
+```
+
+Linux:
+
+```bash
+python3.12 -m pip install onnx onnxscript onnxruntime
+python3.12 export_onnx.py --pretrained_model ./weights/brazil/Final_LPRNet_model.pth --output ./weights/brazil/lprnet.onnx
+```
+
+## Origins and credits
+
+This checkout adapts the version maintained by
+[ithmz](https://github.com/ithmz/LPRNet_Pytorch), which identifies itself as a
+fork of the original [sirius-ai](https://github.com/sirius-ai/LPRNet_Pytorch)
+project. The local history includes maintenance commits attributed to
+`thomast` and original commits from `sirius-ai`. The Brazilian changes and
+RodoSol loader are adaptations in this repository. The upstream code is under
+Apache-2.0; the license is included in `LICENSE`.
+
+RodoSol ALPR was published by Laroca et al. See `citation.bib` in the dataset
+directory or the [dataset page](https://github.com/raysonlaroca/rodosol-alpr-dataset)
+for details and the bibliographic citation.
+
+## References
+
+1. Zherzdev, Sergey, and Alexey Gruzdev. “LPRNet: License Plate Recognition via Deep Neural Networks.” arXiv:1806.10447 (2018). [arXiv](https://arxiv.org/abs/1806.10447).
+2. Laroca, R.; Cardoso, E. V.; Lucio, D. R.; Estevam, V.; Menotti, D. “On the Cross-Dataset Generalization in License Plate Recognition.” *Proceedings of the International Conference on Computer Vision Theory and Applications (VISAPP)*, 2022, pp. 166–178. [DOI: 10.5220/0010846800003124](https://doi.org/10.5220/0010846800003124).
