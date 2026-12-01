@@ -13,11 +13,12 @@ from model.LPRNet import build_lprnet
 
 def get_parser():
     parser = argparse.ArgumentParser(description='Export LPRNet to ONNX')
-    parser.add_argument('--pretrained_model', default='./weights/Final_LPRNet_model.pth', help='checkpoint to export')
-    parser.add_argument('--output', default='./weights/lprnet.onnx', help='output ONNX path')
-    parser.add_argument('--img_size', default=[94, 24], help='the image size (width, height)')
-    parser.add_argument('--lpr_max_len', default=8, help='license plate number max length.')
-    parser.add_argument('--dropout_rate', default=0, help='dropout rate.')
+    parser.add_argument('--pretrained_model', default='./weights/brazil/Final_LPRNet_model.pth', help='Brazilian plate checkpoint to export')
+    parser.add_argument('--output', default='./weights/brazil/lprnet.onnx', help='output ONNX path')
+    parser.add_argument('--img_size', default=[94, 24], nargs=2, type=int,
+                        metavar=('WIDTH', 'HEIGHT'), help='the image size (width, height)')
+    parser.add_argument('--lpr_max_len', default=7, type=int, help='license plate number max length.')
+    parser.add_argument('--dropout_rate', default=0, type=float, help='dropout rate.')
     parser.add_argument('--opset', default=11, type=int, help='ONNX opset version')
     return parser.parse_args()
 
