@@ -6,13 +6,13 @@ Pytorch implementation for LPRNet.
 Author: aiboy.wei@outlook.com .
 '''
 
-from data.load_data import CHARS, CHARS_DICT, LPRDataLoader
+from data.load_data import CHARS, DEFAULT_DATASET_ROOT, RodoSolALPRDataset
 from model.LPRNet import build_lprnet
 from utils import compute_accuracy, str2bool, to_label_array
 # import torch.backends.cudnn as cudnn
 from torch.autograd import Variable
 import torch.nn.functional as F
-from torch.utils.data import *
+from torch.utils.data import DataLoader
 from torch import optim
 import torch.nn as nn
 import numpy as np
@@ -20,6 +20,7 @@ import argparse
 import torch
 import time
 import os
+import math
 
 def sparse_tuple_for_ctc(T_length, lengths):
     input_lengths = []
@@ -32,16 +33,9 @@ def sparse_tuple_for_ctc(T_length, lengths):
     return tuple(input_lengths), tuple(target_lengths)
 
 def adjust_learning_rate(optimizer, cur_epoch, base_lr, lr_schedule):
-    """
-    Sets the learning rate
-    """
-    lr = 0
-    for i, e in enumerate(lr_schedule):
-        if cur_epoch < e:
-            lr = base_lr * (0.1 ** i)
-            break
-    if lr == 0:
-        lr = base_lr
+    """Apply a ten-fold learning-rate decay at each configured epoch."""
+    decay_count = sum(cur_epoch >= milestone for milestone in lr_schedule)
+    lr = base_lr * (0.1 ** decay_count)
     for param_group in optimizer.param_groups:
         param_group['lr'] = lr
 
@@ -49,25 +43,31 @@ def adjust_learning_rate(optimizer, cur_epoch, base_lr, lr_schedule):
 
 def get_parser():
     parser = argparse.ArgumentParser(description='parameters to train net')
-    parser.add_argument('--max_epoch', default=15, help='epoch to train the network')
-    parser.add_argument('--img_size', default=[94, 24], help='the image size')
-    parser.add_argument('--train_img_dirs', default="~/workspace/trainMixLPR", help='the train images path')
-    parser.add_argument('--test_img_dirs', default="~/workspace/testMixLPR", help='the test images path')
-    parser.add_argument('--dropout_rate', default=0.5, help='dropout rate.')
-    parser.add_argument('--learning_rate', default=0.1, help='base value of learning rate.')
-    parser.add_argument('--lpr_max_len', default=8, help='license plate number max length.')
-    parser.add_argument('--train_batch_size', default=128, help='training batch size.')
-    parser.add_argument('--test_batch_size', default=120, help='testing batch size.')
+    parser.add_argument('--max_epoch', default=50, type=int, help='epoch to train the network')
+    parser.add_argument('--img_size', default=[94, 24], nargs=2, type=int,
+                        metavar=('WIDTH', 'HEIGHT'), help='rectified plate size')
+    parser.add_argument('--dataset_root', default=DEFAULT_DATASET_ROOT,
+                        help='RodoSol root containing split.txt and images/')
+    parser.add_argument('--train_split', default='training', choices=['training'],
+                        help='official split used to train')
+    parser.add_argument('--test_split', default='validation', choices=['validation', 'testing'],
+                        help='official split used for evaluation during training')
+    parser.add_argument('--dropout_rate', default=0.5, type=float, help='dropout rate.')
+    parser.add_argument('--learning_rate', default=0.001, type=float, help='base value of learning rate.')
+    parser.add_argument('--lpr_max_len', default=7, type=int, help='license plate number max length.')
+    parser.add_argument('--train_batch_size', default=64, type=int, help='training batch size.')
+    parser.add_argument('--test_batch_size', default=128, type=int, help='testing batch size.')
     parser.add_argument('--phase_train', default=True, type=str2bool, help='train or test phase flag.')
-    parser.add_argument('--num_workers', default=8, type=int, help='Number of workers used in dataloading')
+    parser.add_argument('--num_workers', default=4, type=int, help='Number of workers used in dataloading')
     parser.add_argument('--cuda', default=True, type=str2bool, help='Use cuda to train model')
     parser.add_argument('--resume_epoch', default=0, type=int, help='resume iter for retraining')
-    parser.add_argument('--save_interval', default=2000, type=int, help='interval for save model state dict')
-    parser.add_argument('--test_interval', default=2000, type=int, help='interval for evaluate')
+    parser.add_argument('--save_interval', default=500, type=int, help='interval for save model state dict')
+    parser.add_argument('--test_interval', default=250, type=int, help='interval for evaluate')
     parser.add_argument('--momentum', default=0.9, type=float, help='momentum')
     parser.add_argument('--weight_decay', default=2e-5, type=float, help='Weight decay for SGD')
-    parser.add_argument('--lr_schedule', default=[4, 8, 12, 14, 16], help='schedule for learning rate.')
-    parser.add_argument('--save_folder', default='./weights/', help='Location to save checkpoint models')
+    parser.add_argument('--lr_schedule', default=[20, 35, 45], nargs='+', type=int,
+                        help='epochs where the learning rate is reduced by 10x')
+    parser.add_argument('--save_folder', default='./weights/brazil', help='Location to save checkpoint models')
     # parser.add_argument('--pretrained_model', default='./weights/Final_LPRNet_model.pth', help='pretrained base model')
     parser.add_argument('--pretrained_model', default='', help='pretrained base model')
 
@@ -92,12 +92,10 @@ def train():
     args = get_parser()
     args.cuda = args.cuda and torch.cuda.is_available()
 
-    T_length = 18 # args.lpr_max_len
     epoch = 0 + args.resume_epoch
     loss_val = 0
 
-    if not os.path.exists(args.save_folder):
-        os.mkdir(args.save_folder)
+    os.makedirs(args.save_folder, exist_ok=True)
 
     lprnet = build_lprnet(lpr_max_len=args.lpr_max_len, phase=args.phase_train, class_num=len(CHARS), dropout_rate=args.dropout_rate)
     device = torch.device("cuda:0" if args.cuda else "cpu")
@@ -109,21 +107,16 @@ def train():
         lprnet.load_state_dict(torch.load(args.pretrained_model, map_location=device))
         print("load pretrained model successful!")
     else:
-        def xavier(param):
-            nn.init.xavier_uniform(param)
+        def weights_init(module):
+            if isinstance(module, nn.Conv2d):
+                nn.init.kaiming_normal_(module.weight, mode='fan_out')
+                if module.bias is not None:
+                    nn.init.constant_(module.bias, 0.01)
+            elif isinstance(module, nn.BatchNorm2d):
+                nn.init.ones_(module.weight)
+                nn.init.zeros_(module.bias)
 
-        def weights_init(m):
-            for key in m.state_dict():
-                if key.split('.')[-1] == 'weight':
-                    if 'conv' in key:
-                        nn.init.kaiming_normal_(m.state_dict()[key], mode='fan_out')
-                    if 'bn' in key:
-                        m.state_dict()[key][...] = xavier(1)
-                elif key.split('.')[-1] == 'bias':
-                    m.state_dict()[key][...] = 0.01
-
-        lprnet.backbone.apply(weights_init)
-        lprnet.container.apply(weights_init)
+        lprnet.apply(weights_init)
         print("initial net weights successful!")
 
     # define optimizer
@@ -131,12 +124,16 @@ def train():
     #                       momentum=args.momentum, weight_decay=args.weight_decay)
     optimizer = optim.RMSprop(lprnet.parameters(), lr=args.learning_rate, alpha = 0.9, eps=1e-08,
                          momentum=args.momentum, weight_decay=args.weight_decay)
-    train_img_dirs = os.path.expanduser(args.train_img_dirs)
-    test_img_dirs = os.path.expanduser(args.test_img_dirs)
-    train_dataset = LPRDataLoader(train_img_dirs.split(','), args.img_size, args.lpr_max_len)
-    test_dataset = LPRDataLoader(test_img_dirs.split(','), args.img_size, args.lpr_max_len)
+    train_dataset = RodoSolALPRDataset(
+        args.dataset_root, args.train_split, args.img_size, args.lpr_max_len)
+    test_dataset = RodoSolALPRDataset(
+        args.dataset_root, args.test_split, args.img_size, args.lpr_max_len)
+    print("RodoSol: {} training plates, {} {} plates (Brazilian legacy + Mercosur).".format(
+        len(train_dataset), len(test_dataset), args.test_split))
 
-    epoch_size = len(train_dataset) // args.train_batch_size
+    epoch_size = int(math.ceil(len(train_dataset) / float(args.train_batch_size)))
+    if epoch_size == 0:
+        raise ValueError("The training split contains no usable plates.")
     max_iter = args.max_epoch * epoch_size
 
     ctc_loss = nn.CTCLoss(blank=len(CHARS)-1, reduction='mean') # reduction: 'none' | 'mean' | 'sum'
@@ -154,7 +151,8 @@ def train():
             epoch += 1
 
         if iteration !=0 and iteration % args.save_interval == 0:
-            torch.save(lprnet.state_dict(), args.save_folder + 'LPRNet_' + '_iteration_' + repr(iteration) + '.pth')
+            torch.save(lprnet.state_dict(), os.path.join(
+                args.save_folder, 'LPRNet_iteration_{}.pth'.format(iteration)))
 
         if (iteration + 1) % args.test_interval == 0:
             Greedy_Decode_Eval(lprnet, test_dataset, args)
@@ -166,7 +164,7 @@ def train():
         # labels = np.array([el.numpy() for el in labels]).T
         # print(labels)
         # get ctc parameters
-        input_lengths, target_lengths = sparse_tuple_for_ctc(T_length, lengths)
+        target_lengths = tuple(lengths)
         # update lr
         lr = adjust_learning_rate(optimizer, epoch, args.learning_rate, args.lr_schedule)
 
@@ -179,6 +177,7 @@ def train():
 
         # forward
         logits = lprnet(images)
+        input_lengths = tuple([logits.size(2)] * images.size(0))
         log_probs = logits.permute(2, 0, 1) # for ctc loss: T x N x C
         # print(labels.shape)
         log_probs = log_probs.log_softmax(2).requires_grad_()
@@ -202,7 +201,7 @@ def train():
     Greedy_Decode_Eval(lprnet, test_dataset, args)
 
     # save final parameters
-    torch.save(lprnet.state_dict(), args.save_folder + 'Final_LPRNet_model.pth')
+    torch.save(lprnet.state_dict(), os.path.join(args.save_folder, 'Final_LPRNet_model.pth'))
 
 def Greedy_Decode_Eval(Net, datasets, args):
     # Use eval mode so BatchNorm and Dropout behave correctly for inference.

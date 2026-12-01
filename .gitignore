@@ -11,3 +11,9 @@ env/
 
 # OS
 .DS_Store
+
+# Brazilian RodoSol training outputs
+/weights/brazil/
+
+# Local copy of the RodoSol dataset
+/datasets/RodoSol-ALPR/
