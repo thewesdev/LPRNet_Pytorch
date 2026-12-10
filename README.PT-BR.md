@@ -140,6 +140,32 @@ Para forçar CPU, acrescente `--provider cpu`; para exigir CUDA, use
 `--provider cuda`. Sem `--dataset_root`, o script usa o caminho padrão ou a
 variável `RODOSOL_DATASET_ROOT`.
 
+Para testar uma imagem individual, passe `--image`. O modo padrão
+`--input_mode annotation` retifica um quadro completo do RodoSol usando os
+cantos do arquivo `.txt`. Para uma placa já recortada, use
+`--input_mode cropped` para redimensioná-la para `94 x 24`, ou
+`--input_mode resized` se ela já estiver exatamente nesse tamanho. O script
+salva o recorte/tensor de imagem usado e imprime o caminho do arquivo.
+
+PowerShell, placa recortada que ainda precisa ser redimensionada:
+
+```powershell
+python test_onnx.py --onnx_model .\weights\brazil\lprnet.onnx --image .\placa-recortada.jpg --input_mode cropped --provider cpu
+```
+
+PowerShell, placa recortada já em `94 x 24`:
+
+```powershell
+python test_onnx.py --onnx_model .\weights\brazil\lprnet.onnx --image .\placa-94x24.png --input_mode resized --provider cpu
+```
+
+Linux:
+
+```bash
+python3.12 test_onnx.py --onnx_model ./weights/brazil/lprnet.onnx --image ./placa-recortada.jpg --input_mode cropped --provider cpu
+python3.12 test_onnx.py --onnx_model ./weights/brazil/lprnet.onnx --image ./placa-94x24.png --input_mode resized --provider cpu
+```
+
 ## Desempenho
 
 Resultados no split `testing` do RodoSol ALPR (4.000 imagens de carros, placas

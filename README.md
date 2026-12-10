@@ -141,6 +141,31 @@ Add `--provider cpu` to force CPU execution or `--provider cuda` to require
 CUDA. Without `--dataset_root`, the script uses the default path or the
 `RODOSOL_DATASET_ROOT` environment variable.
 
+For one image, pass `--image`. The default `--input_mode annotation` rectifies a
+full RodoSol frame using its `.txt` corner annotations. For a plate that is
+already cropped, use `--input_mode cropped` to resize it to `94 x 24`, or
+`--input_mode resized` if it is already exactly `94 x 24`. The script saves and
+prints the path to the image tensor input it used.
+
+PowerShell, cropped plate that still needs resizing:
+
+```powershell
+python test_onnx.py --onnx_model .\weights\brazil\lprnet.onnx --image .\plate-cropped.jpg --input_mode cropped --provider cpu
+```
+
+PowerShell, cropped plate already at `94 x 24`:
+
+```powershell
+python test_onnx.py --onnx_model .\weights\brazil\lprnet.onnx --image .\plate-94x24.png --input_mode resized --provider cpu
+```
+
+Linux:
+
+```bash
+python3.12 test_onnx.py --onnx_model ./weights/brazil/lprnet.onnx --image ./plate-cropped.jpg --input_mode cropped --provider cpu
+python3.12 test_onnx.py --onnx_model ./weights/brazil/lprnet.onnx --image ./plate-94x24.png --input_mode resized --provider cpu
+```
+
 ## Performance
 
 Results on the RodoSol ALPR `testing` split (4,000 car images, legacy and
