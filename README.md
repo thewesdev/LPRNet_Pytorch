@@ -116,6 +116,26 @@ location. To evaluate directories of already-cropped plates, pass them through
 `--test_img_dirs`; in that mode, labels are read from each filename, before the
 first `-` or `_`.
 
+For a single image, pass `--image`. The default `--input_mode annotation`
+rectifies a full RodoSol frame using its `.txt` corner annotations. Use
+`--input_mode cropped` for a plate crop that still needs resizing to `94 x 24`,
+or `--input_mode resized` for a crop already at exactly that size. The script
+saves and prints the path to the model input image.
+
+PowerShell:
+
+```powershell
+python test_LPRNet.py --image .\plate-cropped.jpg --input_mode cropped --cuda false
+python test_LPRNet.py --image .\plate-94x24.png --input_mode resized --cuda false
+```
+
+Linux:
+
+```bash
+python3.12 test_LPRNet.py --image ./plate-cropped.jpg --input_mode cropped --cuda false
+python3.12 test_LPRNet.py --image ./plate-94x24.png --input_mode resized --cuda false
+```
+
 ### Evaluate the ONNX model
 
 `test_onnx.py` runs the exported model with ONNX Runtime and reports exact plate

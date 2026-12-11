@@ -115,6 +115,27 @@ caminho diferente. Para testar diretórios de placas já recortadas, passe-os em
 `--test_img_dirs`; nesse modo, o rótulo é lido do nome do arquivo, antes do
 primeiro `-` ou `_`.
 
+Para uma imagem individual, passe `--image`. O modo padrão
+`--input_mode annotation` retifica um quadro completo do RodoSol usando os
+cantos do arquivo `.txt`. Use `--input_mode cropped` para uma placa recortada
+que ainda precisa ser redimensionada para `94 x 24`, ou
+`--input_mode resized` se ela já estiver exatamente nesse tamanho. O script
+salva o recorte usado como entrada do modelo e imprime o caminho do arquivo.
+
+PowerShell:
+
+```powershell
+python test_LPRNet.py --image .\placa-recortada.jpg --input_mode cropped --cuda false
+python test_LPRNet.py --image .\placa-94x24.png --input_mode resized --cuda false
+```
+
+Linux:
+
+```bash
+python3.12 test_LPRNet.py --image ./placa-recortada.jpg --input_mode cropped --cuda false
+python3.12 test_LPRNet.py --image ./placa-94x24.png --input_mode resized --cuda false
+```
+
 ### Avaliar o arquivo ONNX
 
 O script `test_onnx.py` executa o modelo exportado com ONNX Runtime e informa a
